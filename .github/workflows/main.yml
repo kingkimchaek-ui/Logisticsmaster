@@ -1,43 +1,58 @@
 name: Build Android APK
-
 on:
   workflow_dispatch:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      - name: Extract Android project
+        run: |
+          unzip -q LogisticsMaster-v0.7.1-GitHub-APK-build.zip -d android-source
+          test -f android-source/settings.gradle
+          test -f android-source/app/build.gradle
+      - name: Check preinstalled Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          test -f "$SDK/platforms/android-35/android.jar"
+          ls "$SDK/build-tools"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
+        with:
+          gradle-version: '8.9'
       - name: Build debug APK
+        working-directory: android-source
+        run: gradle --no-daemon assembleDebug --stacktrace
+      - name: Verify APK signature and manifest
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
-          fi
-
+          set -euo pipefail
+          mkdir -p output
+          cp android-source/app/build/outputs/apk/debug/app-debug.apk output/LogisticsMaster-v0.7.1-debug.apk
+          APK=output/LogisticsMaster-v0.7.1-debug.apk
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee output/signature.txt
+          "$TOOLS/aapt" dump badging "$APK" | tee output/manifest.txt
+          grep -F "name='com.logisticsmaster.study'" output/manifest.txt
+          grep -F "versionName='0.7.1'" output/manifest.txt
+          grep -F "sdkVersion:'24'" output/manifest.txt
+          sha256sum "$APK" | tee output/SHA256SUMS.txt
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: LogisticsMaster-debug-apk
-          path: '**/build/outputs/apk/debug/*.apk'
+          name: LogisticsMaster-v0.7.1-debug-apk
+          path: output/
           if-no-files-found: error
