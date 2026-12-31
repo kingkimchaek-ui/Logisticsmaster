@@ -3,10 +3,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,9 +17,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Extract Android project
+      - name: Extract verified Android project
         run: |
-          unzip -q LogisticsMaster-v0.7.1-GitHub-APK-build.zip -d android-source
+          echo '096c689a040bfb3901eb080ad9ca4a3268fcc714f28377455d8a1de1e2acf355  LogisticsMaster-v0.7.3-Android-source.zip' | sha256sum -c
+          unzip -q LogisticsMaster-v0.7.3-Android-source.zip -d android-source
           test -f android-source/settings.gradle
           test -f android-source/app/build.gradle
       - name: Check preinstalled Android SDK
@@ -29,7 +28,9 @@ jobs:
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           test -f "$SDK/platforms/android-35/android.jar"
-          ls "$SDK/build-tools"
+      - name: Offline learning smoke test
+        working-directory: android-source
+        run: node tests/smoke.cjs
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -37,22 +38,33 @@ jobs:
       - name: Build debug APK
         working-directory: android-source
         run: gradle --no-daemon assembleDebug --stacktrace
-      - name: Verify APK signature and manifest
+      - name: Verify APK signature, manifest, icon and update compatibility
         run: |
           set -euo pipefail
           mkdir -p output
-          cp android-source/app/build/outputs/apk/debug/app-debug.apk output/LogisticsMaster-v0.7.1-debug.apk
-          APK=output/LogisticsMaster-v0.7.1-debug.apk
+          APK=output/LogisticsMaster-v0.7.3-debug.apk
+          cp android-source/app/build/outputs/apk/debug/app-debug.apk "$APK"
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee output/signature.txt
           "$TOOLS/aapt" dump badging "$APK" | tee output/manifest.txt
-          grep -F "name='com.logisticsmaster.study'" output/manifest.txt
-          grep -F "versionName='0.7.1'" output/manifest.txt
+          grep -F "name='com.logisticsmaster.study' versionCode='73' versionName='0.7.3'" output/manifest.txt
           grep -F "sdkVersion:'24'" output/manifest.txt
+          "$TOOLS/aapt" dump resources "$APK" > output/resources.txt
+          grep -F 'mipmap/ic_launcher' output/resources.txt
+          EXPECTED=779f4a6f5e0ae7745d404e33a427c1958a6ccab723533b78f7ee133603cecad0
+          ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' output/signature.txt | head -1)
+          test -n "$ACTUAL"
+          if [ "$ACTUAL" = "$EXPECTED" ]; then
+            echo 'MATCH: signer matches v0.7.1; in-place update signature compatible' | tee output/update-compatibility.txt
+          else
+            echo 'MISMATCH: TEST APK ONLY. Do not uninstall v0.7.1 or lose local data.' | tee output/update-compatibility.txt
+          fi
+          printf 'Previous certificate: %s\nCurrent certificate: %s\n' "$EXPECTED" "$ACTUAL" | tee -a output/update-compatibility.txt
+          cat output/update-compatibility.txt >> "$GITHUB_STEP_SUMMARY"
           sha256sum "$APK" | tee output/SHA256SUMS.txt
-      - name: Upload APK
+      - name: Upload verified test APK and reports
         uses: actions/upload-artifact@v4
         with:
-          name: LogisticsMaster-v0.7.1-debug-apk
+          name: LogisticsMaster-v0.7.3-debug-apk
           path: output/
           if-no-files-found: error
