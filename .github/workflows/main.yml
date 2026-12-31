@@ -54,7 +54,9 @@ jobs:
           "$TOOLS/zipalign" -f -p 4 android-source/app/build/outputs/apk/release/app-release-unsigned.apk "$KEYDIR/aligned.apk"
           "$TOOLS/apksigner" sign --ks "$KEYDIR/signing.p12" --ks-key-alias logisticsmaster --ks-pass "file:$KEYDIR/password" --key-pass "file:$KEYDIR/key-password" --out "$APK" "$KEYDIR/aligned.apk"
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee output/signature.txt
-          grep -F 'Signer #1 certificate SHA-256 digest: 43132f2bede82c393db78fdc14331c3d4ed9e47d838d9ea4080be49c86908393' output/signature.txt
+          grep -F 'certificate SHA-256 digest: 43132f2bede82c393db78fdc14331c3d4ed9e47d838d9ea4080be49c86908393' output/signature.txt
+          grep -F "Number of signers: 1" output/signature.txt
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" output/signature.txt
           "$TOOLS/aapt" dump badging "$APK" | tee output/manifest.txt
           grep -F "name='com.logisticsmaster.study'" output/manifest.txt
           grep -F "versionCode='74'" output/manifest.txt
