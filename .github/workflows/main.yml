@@ -34,7 +34,7 @@ jobs:
         env:
           LM_SIGNING_BUNDLE: ${{ secrets.LM_SIGNING_BUNDLE }}
         run: |
-          set -eu
+          set -euo pipefail
           umask 077
           KEYDIR=$(mktemp -d)
           trap 'rm -rf "$KEYDIR"' EXIT
@@ -46,12 +46,13 @@ jobs:
           (root/"signing.p12").write_bytes(base64.b64decode(bundle["pkcs12"],validate=True))
           (root/"password").write_text(bundle["password"]+"\n")
           PY
+          cp "$KEYDIR/password" "$KEYDIR/key-password"
           unset LM_SIGNING_BUNDLE
           TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p output
           APK=output/LogisticsMaster-v0.7.4-release.apk
           "$TOOLS/zipalign" -f -p 4 android-source/app/build/outputs/apk/release/app-release-unsigned.apk "$KEYDIR/aligned.apk"
-          "$TOOLS/apksigner" sign --ks "$KEYDIR/signing.p12" --ks-key-alias logisticsmaster --ks-pass "file:$KEYDIR/password" --key-pass "file:$KEYDIR/password" --out "$APK" "$KEYDIR/aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$KEYDIR/signing.p12" --ks-key-alias logisticsmaster --ks-pass "file:$KEYDIR/password" --key-pass "file:$KEYDIR/key-password" --out "$APK" "$KEYDIR/aligned.apk"
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee output/signature.txt
           grep -F 'Signer #1 certificate SHA-256 digest: 43132f2bede82c393db78fdc14331c3d4ed9e47d838d9ea4080be49c86908393' output/signature.txt
           "$TOOLS/aapt" dump badging "$APK" | tee output/manifest.txt
