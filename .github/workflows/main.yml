@@ -70,3 +70,12 @@ jobs:
           name: LogisticsMaster-v0.7.4-release-apk
           path: output/
           if-no-files-found: error
+      - name: Provide verified APK transfer fallback
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Provide verified APK transfer fallback'
+        run: |
+          {
+            printf '\n### Verified APK transfer (base64)\n\n'
+            printf '```text\n'
+            base64 -w 1000 output/LogisticsMaster-v0.7.4-release.apk
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
